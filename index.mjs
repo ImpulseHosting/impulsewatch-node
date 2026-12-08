@@ -1,0 +1,314 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export const DEFAULT_API_BASE_URL = "https://api.impulsewatch.io";
+export const DEFAULT_HEARTBEAT_BASE_URL = "https://hb.impulsewatch.io";
+
+export class ImpulseWatchError extends Error {
+  constructor(message, status = 0, body = null) {
+    super(message);
+    this.name = "ImpulseWatchError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+/**
+ * Compute an ImpulseWatch webhook signature ("sha256=<hex>") matching
+ * internal/alert/channels.go (SignPayload).
+ */
+export function signWebhookPayload(secret, rawPayload) {
+  if (!secret || typeof secret !== "string") {
+    throw new TypeError("Webhook signing secret is required.");
+  }
+  const buf = Buffer.isBuffer(rawPayload)
+    ? rawPayload
+    : Buffer.from(String(rawPayload ?? ""), "utf8");
+  const digest = createHmac("sha256", secret).update(buf).digest("hex");
+  return `sha256=${digest}`;
+}
+
+/**
+ * Verify an incoming `X-Impulse-Signature` header in constant time.
+ */
+export function verifyWebhookSignature(rawPayload, signatureHeader, secret) {
+  if (
+    !secret ||
+    typeof secret !== "string" ||
+    !signatureHeader ||
+    typeof signatureHeader !== "string"
+  ) {
+    return false;
+  }
+  const expected = Buffer.from(signWebhookPayload(secret, rawPayload), "utf8");
+  const actual = Buffer.from(signatureHeader.trim(), "utf8");
+  if (expected.length !== actual.length) return false;
+  return timingSafeEqual(expected, actual);
+}
+
+/**
+ * Generate a safe <script> tag for the ImpulseWatch cookie-free RUM beacon.
+ */
+export function rumScriptTag(siteKey, orgId) {
+  const safeSite = encodeURIComponent(String(siteKey || "").trim());
+  const safeOrg = String(orgId || "").trim().replace(/[^a-zA-Z0-9-]/g, "");
+  return `<script defer src="https://cdn.impulsewatch.io/rum/beacon.min.js" data-site="${safeSite}" data-endpoint="https://${safeOrg}.telemetry.impulsewatch.io/v1/rum"></script>`;
+}
+
+/**
+ * Generate a safe <script> tag for the ImpulseWatch live status badge & incident banner widget.
+ */
+export function statusWidgetTag(statusUrl, { mode = "badge", banner = "auto", theme = "auto" } = {}) {
+  const u = new URL(statusUrl);
+  if (u.protocol !== "https:") {
+    throw new TypeError("statusUrl must use https://");
+  }
+  return `<script defer src="https://cdn.impulsewatch.io/widget.min.js" data-status-url="${u.origin}" data-mode="${mode}" data-banner="${banner}" data-theme="${theme}"></script>`;
+}
+
+/**
+ * Express / Connect / Node HTTP /healthz middleware returning structured service telemetry.
+ */
+export function healthzMiddleware(checks = {}) {
+  return async (_req, res) => {
+    const details = {};
+    let healthy = true;
+    for (const [name, fn] of Object.entries(checks)) {
+      try {
+        const ok = await fn();
+        details[name] = ok === false ? "fail" : "ok";
+        if (ok === false) healthy = false;
+      } catch (err) {
+        details[name] = err instanceof Error ? err.message : "error";
+        healthy = false;
+      }
+    }
+    const payload = JSON.stringify({
+      status: healthy ? "ok" : "degraded",
+      timestamp: new Date().toISOString(),
+      checks: details,
+    });
+    res.statusCode = healthy ? 200 : 503;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.end(payload);
+  };
+}
+
+function assertSafePathId(id, label = "id") {
+  const clean = String(id || "").trim();
+  if (!clean || !/^[a-zA-Z0-9._-]{1,128}$/.test(clean) || clean.includes("..")) {
+    throw new TypeError(`Invalid ${label}`);
+  }
+  return encodeURIComponent(clean);
+}
+
+export class ImpulseWatch {
+  constructor(options = {}) {
+    this.apiKey = String(options.apiKey ?? process.env.IMPULSEWATCH_API_KEY ?? "").trim();
+    this.baseUrl = String(options.baseUrl ?? DEFAULT_API_BASE_URL).replace(/\/+$/, "");
+    this.heartbeatBaseUrl = String(
+      options.heartbeatBaseUrl ?? DEFAULT_HEARTBEAT_BASE_URL,
+    ).replace(/\/+$/, "");
+    this.timeoutMs = Number(options.timeoutMs ?? 15000);
+    this.fetchImpl = options.fetch ?? globalThis.fetch;
+    if (typeof this.fetchImpl !== "function") {
+      throw new Error("A Fetch API implementation is required (Node 18+ or options.fetch).");
+    }
+  }
+
+  async request(method, path, body = undefined) {
+    if (!this.apiKey) {
+      throw new ImpulseWatchError(
+        "ImpulseWatch API key is required (pass options.apiKey or set IMPULSEWATCH_API_KEY).",
+      );
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      const headers = {
+        Authorization: `Bearer ${this.apiKey}`,
+        Accept: "application/json",
+        "User-Agent": "impulsewatch-node-sdk/1.0.0",
+      };
+      const init = { method, headers, signal: controller.signal };
+      if (body !== undefined) {
+        headers["Content-Type"] = "application/json";
+        init.body = JSON.stringify(body);
+      }
+      const res = await this.fetchImpl(`${this.baseUrl}${path}`, init);
+      const text = await res.text();
+      let parsed = null;
+      if (text) {
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          parsed = text;
+        }
+      }
+      if (!res.ok) {
+        const msg =
+          (parsed && typeof parsed === "object" && (parsed.error || parsed.message)) ||
+          `ImpulseWatch API HTTP ${res.status}`;
+        throw new ImpulseWatchError(String(msg), res.status, parsed);
+      }
+      return parsed;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // --- Heartbeats & Cron Wrapping ---
+
+  async pingHeartbeat(token, { status = "ok", durationMs = undefined, message = undefined } = {}) {
+    const cleanToken = assertSafePathId(token, "heartbeat token");
+    const params = new URLSearchParams();
+    if (status && status !== "ok") params.set("status", String(status));
+    if (typeof durationMs === "number" && Number.isFinite(durationMs)) {
+      params.set("duration_ms", String(Math.max(0, Math.round(durationMs))));
+    }
+    if (message) params.set("msg", String(message).slice(0, 200));
+    const qs = params.toString();
+    const url = `${this.heartbeatBaseUrl}/ping/${cleanToken}${qs ? `?${qs}` : ""}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      const res = await this.fetchImpl(url, {
+        method: "POST",
+        headers: { "User-Agent": "impulsewatch-node-sdk/1.0.0" },
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new ImpulseWatchError(`Heartbeat ping failed with HTTP ${res.status}`, res.status);
+      }
+      return { ok: true, status: res.status };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Wrap an async scheduled job or cron handler.
+   * Automatically pings ImpulseWatch on successful completion (including duration_ms).
+   * If `fn` throws, rethrows without sending a false-positive OK ping (or reports fail if reportFailure=true).
+   */
+  async wrapCron(token, fn, { reportFailure = false } = {}) {
+    const started = Date.now();
+    try {
+      const result = await fn();
+      await this.pingHeartbeat(token, { status: "ok", durationMs: Date.now() - started });
+      return result;
+    } catch (err) {
+      if (reportFailure) {
+        try {
+          await this.pingHeartbeat(token, {
+            status: "fail",
+            durationMs: Date.now() - started,
+            message: err instanceof Error ? err.message : "job failed",
+          });
+        } catch {
+          // Never mask the original job error
+        }
+      }
+      throw err;
+    }
+  }
+
+  // --- Dashboard & Telemetry ---
+
+  getDashboardOverview(range = "7d") {
+    return this.request("GET", `/v1/dashboard/overview?range=${encodeURIComponent(range)}`);
+  }
+
+  // --- Monitors ---
+
+  listMonitors() {
+    return this.request("GET", "/v1/monitors");
+  }
+
+  getMonitor(monitorId) {
+    return this.request("GET", `/v1/monitors/${assertSafePathId(monitorId, "monitorId")}`);
+  }
+
+  createMonitor(payload) {
+    return this.request("POST", "/v1/monitors", payload);
+  }
+
+  updateMonitor(monitorId, payload) {
+    return this.request("PATCH", `/v1/monitors/${assertSafePathId(monitorId, "monitorId")}`, payload);
+  }
+
+  deleteMonitor(monitorId) {
+    return this.request("DELETE", `/v1/monitors/${assertSafePathId(monitorId, "monitorId")}`);
+  }
+
+  pauseMonitor(monitorId) {
+    return this.request("POST", `/v1/monitors/${assertSafePathId(monitorId, "monitorId")}/pause`, {});
+  }
+
+  resumeMonitor(monitorId) {
+    return this.request("POST", `/v1/monitors/${assertSafePathId(monitorId, "monitorId")}/resume`, {});
+  }
+
+  // --- Incidents & Alerting ---
+
+  listIncidents({ limit = 25 } = {}) {
+    return this.request("GET", `/v1/incidents?limit=${Math.max(1, Math.min(200, Number(limit) || 25))}`);
+  }
+
+  acknowledgeIncident(incidentId, note = "") {
+    return this.request(
+      "POST",
+      `/v1/incidents/${assertSafePathId(incidentId, "incidentId")}/acknowledge`,
+      note ? { note } : {},
+    );
+  }
+
+  listAlertChannels() {
+    return this.request("GET", "/v1/alert-channels");
+  }
+
+  listEscalationPolicies() {
+    return this.request("GET", "/v1/escalation-policies");
+  }
+
+  // --- Status Pages & Maintenance Windows ---
+
+  listStatusPages() {
+    return this.request("GET", "/v1/status-pages");
+  }
+
+  listMaintenanceWindows() {
+    return this.request("GET", "/v1/maintenance-windows");
+  }
+
+  createMaintenanceWindow({ title, startsAt, endsAt, monitorIds = [], message = "" }) {
+    return this.request("POST", "/v1/maintenance-windows", {
+      title,
+      starts_at: startsAt instanceof Date ? startsAt.toISOString() : startsAt,
+      ends_at: endsAt instanceof Date ? endsAt.toISOString() : endsAt,
+      monitor_ids: monitorIds,
+      message,
+    });
+  }
+
+  deleteMaintenanceWindow(windowId) {
+    return this.request("DELETE", `/v1/maintenance-windows/${assertSafePathId(windowId, "windowId")}`);
+  }
+
+  // --- Audit & Reports ---
+
+  listAuditLogs({ limit = 50, action = "" } = {}) {
+    const qs = new URLSearchParams({ limit: String(Math.max(1, Math.min(200, Number(limit) || 50))) });
+    if (action) qs.set("action", action);
+    return this.request("GET", `/v1/audit-logs?${qs.toString()}`);
+  }
+
+  listScheduledReports() {
+    return this.request("GET", "/v1/scheduled-reports");
+  }
+}
+
+export const webhooks = {
+  sign: signWebhookPayload,
+  verify: verifyWebhookSignature,
+};

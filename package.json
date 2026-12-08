@@ -1,0 +1,49 @@
+{
+  "name": "@impulsewatch/sdk",
+  "version": "1.0.0",
+  "description": "Official zero-dependency TypeScript/Node.js SDK for ImpulseWatch uptime monitoring, cron heartbeats, maintenance windows, and signed webhooks.",
+  "type": "module",
+  "main": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs"
+    }
+  },
+  "files": [
+    "index.mjs",
+    "index.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://docs.impulsewatch.io/developers/sdks",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ImpulseHosting/impulsewatch-node.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ImpulseHosting/impulsewatch-node/issues"
+  },
+  "author": "Practical Objects, LLC dba Impulse Hosting <support@impulsehosting.com>",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node --test test.mjs"
+  },
+  "keywords": [
+    "impulsewatch",
+    "monitoring",
+    "uptime",
+    "heartbeat",
+    "cron",
+    "status-page",
+    "webhooks",
+    "observability"
+  ],
+  "license": "MIT"
+}
