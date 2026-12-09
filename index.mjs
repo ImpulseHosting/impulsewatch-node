@@ -57,18 +57,36 @@ export function rumScriptTag(siteKey, orgId) {
 /**
  * Generate a safe <script> tag for the ImpulseWatch live status badge & incident banner widget.
  */
-export function statusWidgetTag(statusUrl, { mode = "badge", banner = "auto", theme = "auto" } = {}) {
+export function statusWidgetTag(
+  statusUrl,
+  { mode = "badge", banner = "auto", theme = "auto", locale = undefined } = {},
+) {
   const u = new URL(statusUrl);
   if (u.protocol !== "https:") {
     throw new TypeError("statusUrl must use https://");
   }
-  return `<script defer src="https://cdn.impulsewatch.io/widget.min.js" data-status-url="${u.origin}" data-mode="${mode}" data-banner="${banner}" data-theme="${theme}"></script>`;
+  const safeMode = /^(?:badge|banner|full)$/i.test(String(mode || "").trim())
+    ? String(mode).trim().toLowerCase()
+    : "badge";
+  const safeBanner = /^(?:auto|always|off|none|false)$/i.test(String(banner || "").trim())
+    ? String(banner).trim().toLowerCase()
+    : "auto";
+  const safeTheme = /^(?:auto|light|dark)$/i.test(String(theme || "").trim())
+    ? String(theme).trim().toLowerCase()
+    : "auto";
+  const safeLocale =
+    typeof locale === "string" && /^(?:auto|en|es|fr|de|pt|ja)$/i.test(locale.trim())
+      ? locale.trim().toLowerCase()
+      : "";
+  const localeAttr = safeLocale ? ` data-locale="${safeLocale}"` : "";
+  return `<script defer src="https://cdn.impulsewatch.io/widget.min.js" data-status-url="${u.origin}" data-mode="${safeMode}" data-banner="${safeBanner}" data-theme="${safeTheme}"${localeAttr}></script>`;
 }
 
 /**
  * Express / Connect / Node HTTP /healthz middleware returning structured service telemetry.
+ * Raw exception messages are omitted from public responses by default (Mythos §5).
  */
-export function healthzMiddleware(checks = {}) {
+export function healthzMiddleware(checks = {}, { exposeErrors = false } = {}) {
   return async (_req, res) => {
     const details = {};
     let healthy = true;
@@ -78,7 +96,7 @@ export function healthzMiddleware(checks = {}) {
         details[name] = ok === false ? "fail" : "ok";
         if (ok === false) healthy = false;
       } catch (err) {
-        details[name] = err instanceof Error ? err.message : "error";
+        details[name] = exposeErrors && err instanceof Error ? err.message : "error";
         healthy = false;
       }
     }
@@ -128,7 +146,7 @@ export class ImpulseWatch {
       const headers = {
         Authorization: `Bearer ${this.apiKey}`,
         Accept: "application/json",
-        "User-Agent": "impulsewatch-node-sdk/1.0.0",
+        "User-Agent": "impulsewatch-node-sdk/1.0.1",
       };
       const init = { method, headers, signal: controller.signal };
       if (body !== undefined) {
@@ -166,17 +184,23 @@ export class ImpulseWatch {
     if (typeof durationMs === "number" && Number.isFinite(durationMs)) {
       params.set("duration_ms", String(Math.max(0, Math.round(durationMs))));
     }
-    if (message) params.set("msg", String(message).slice(0, 200));
     const qs = params.toString();
     const url = `${this.heartbeatBaseUrl}/ping/${cleanToken}${qs ? `?${qs}` : ""}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      const res = await this.fetchImpl(url, {
+      const headers = { "User-Agent": "impulsewatch-node-sdk/1.0.1" };
+      const init = {
         method: "POST",
-        headers: { "User-Agent": "impulsewatch-node-sdk/1.0.0" },
+        headers,
         signal: controller.signal,
-      });
+      };
+      // Send optional failure/message details in POST body rather than URL query string (Mythos §5).
+      if (message) {
+        headers["Content-Type"] = "application/json";
+        init.body = JSON.stringify({ msg: String(message).slice(0, 200) });
+      }
+      const res = await this.fetchImpl(url, init);
       if (!res.ok) {
         throw new ImpulseWatchError(`Heartbeat ping failed with HTTP ${res.status}`, res.status);
       }

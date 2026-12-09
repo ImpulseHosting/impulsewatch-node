@@ -63,6 +63,10 @@ describe("@impulsewatch/sdk (Node.js)", () => {
   it("generates safe RUM/Widget tags and healthz middleware responses", async () => {
     assert.match(rumScriptTag("site_1", "org-123"), /cdn\.impulsewatch\.io\/rum\/beacon\.min\.js/);
     assert.match(statusWidgetTag("https://acme.status.impulsewatch.io"), /cdn\.impulsewatch\.io\/widget\.min\.js/);
+    assert.match(
+      statusWidgetTag("https://acme.status.impulsewatch.io", { locale: "ja" }),
+      /data-locale="ja"/,
+    );
     assert.throws(() => statusWidgetTag("http://insecure.example.com"), TypeError);
 
     let body = "";

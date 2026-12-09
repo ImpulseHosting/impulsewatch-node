@@ -1,6 +1,6 @@
 {
   "name": "@impulsewatch/sdk",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Official zero-dependency TypeScript/Node.js SDK for ImpulseWatch uptime monitoring, cron heartbeats, maintenance windows, and signed webhooks.",
   "type": "module",
   "main": "./index.mjs",

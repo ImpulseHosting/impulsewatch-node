@@ -38,7 +38,12 @@ export function verifyWebhookSignature(
 export function rumScriptTag(siteKey: string, orgId: string): string;
 export function statusWidgetTag(
   statusUrl: string,
-  options?: { mode?: "badge" | "banner-only"; banner?: "auto" | "always" | "off"; theme?: "auto" | "light" | "dark" },
+  options?: {
+    mode?: "badge" | "banner-only";
+    banner?: "auto" | "always" | "off";
+    theme?: "auto" | "light" | "dark";
+    locale?: "auto" | "en" | "es" | "fr" | "de" | "pt" | "ja";
+  },
 ): string;
 export function healthzMiddleware(
   checks?: Record<string, () => boolean | Promise<boolean>>,
