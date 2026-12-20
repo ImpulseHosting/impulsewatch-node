@@ -65,10 +65,10 @@ export function statusWidgetTag(
   if (u.protocol !== "https:") {
     throw new TypeError("statusUrl must use https://");
   }
-  const safeMode = /^(?:badge|banner|full)$/i.test(String(mode || "").trim())
+  const safeMode = /^(?:badge|banner-only|none)$/i.test(String(mode || "").trim())
     ? String(mode).trim().toLowerCase()
     : "badge";
-  const safeBanner = /^(?:auto|always|off|none|false)$/i.test(String(banner || "").trim())
+  const safeBanner = /^(?:auto|always|off|false)$/i.test(String(banner || "").trim())
     ? String(banner).trim().toLowerCase()
     : "auto";
   const safeTheme = /^(?:auto|light|dark)$/i.test(String(theme || "").trim())
@@ -146,7 +146,7 @@ export class ImpulseWatch {
       const headers = {
         Authorization: `Bearer ${this.apiKey}`,
         Accept: "application/json",
-        "User-Agent": "impulsewatch-node-sdk/1.0.1",
+        "User-Agent": "impulsewatch-node-sdk/1.1.0",
       };
       const init = { method, headers, signal: controller.signal };
       if (body !== undefined) {
@@ -179,26 +179,35 @@ export class ImpulseWatch {
 
   async pingHeartbeat(token, { status = "ok", durationMs = undefined, message = undefined } = {}) {
     const cleanToken = assertSafePathId(token, "heartbeat token");
+    const rawStatus = String(status ?? "ok").trim().toLowerCase();
+    let suffix = "";
+    if (rawStatus === "fail" || rawStatus === "start" || rawStatus === "log") {
+      suffix = `/${rawStatus}`;
+    } else if (/^\d{1,3}$/.test(rawStatus)) {
+      const code = Number(rawStatus);
+      if (code >= 1 && code <= 255) {
+        suffix = `/${code}`;
+      }
+    }
     const params = new URLSearchParams();
-    if (status && status !== "ok") params.set("status", String(status));
     if (typeof durationMs === "number" && Number.isFinite(durationMs)) {
       params.set("duration_ms", String(Math.max(0, Math.round(durationMs))));
     }
     const qs = params.toString();
-    const url = `${this.heartbeatBaseUrl}/ping/${cleanToken}${qs ? `?${qs}` : ""}`;
+    const url = `${this.heartbeatBaseUrl}/ping/${cleanToken}${suffix}${qs ? `?${qs}` : ""}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      const headers = { "User-Agent": "impulsewatch-node-sdk/1.0.1" };
+      const headers = { "User-Agent": "impulsewatch-node-sdk/1.1.0" };
       const init = {
         method: "POST",
         headers,
         signal: controller.signal,
       };
-      // Send optional failure/message details in POST body rather than URL query string (Mythos §5).
+      // Send optional failure/message details as plain text in POST body rather than URL query string (Mythos §5).
       if (message) {
-        headers["Content-Type"] = "application/json";
-        init.body = JSON.stringify({ msg: String(message).slice(0, 200) });
+        headers["Content-Type"] = "text/plain; charset=utf-8";
+        init.body = String(message).slice(0, 200);
       }
       const res = await this.fetchImpl(url, init);
       if (!res.ok) {
@@ -305,14 +314,16 @@ export class ImpulseWatch {
     return this.request("GET", "/v1/maintenance-windows");
   }
 
-  createMaintenanceWindow({ title, startsAt, endsAt, monitorIds = [], message = "" }) {
-    return this.request("POST", "/v1/maintenance-windows", {
-      title,
+  createMaintenanceWindow({ name, title, startsAt, endsAt, monitorIds = [], message = "" }) {
+    const windowName = String(name ?? title ?? "").trim();
+    const payload = {
+      name: windowName,
       starts_at: startsAt instanceof Date ? startsAt.toISOString() : startsAt,
       ends_at: endsAt instanceof Date ? endsAt.toISOString() : endsAt,
-      monitor_ids: monitorIds,
-      message,
-    });
+      monitor_ids: Array.isArray(monitorIds) ? monitorIds : [],
+    };
+    if (message) payload.message = message;
+    return this.request("POST", "/v1/maintenance-windows", payload);
   }
 
   deleteMaintenanceWindow(windowId) {
@@ -321,14 +332,70 @@ export class ImpulseWatch {
 
   // --- Audit & Reports ---
 
-  listAuditLogs({ limit = 50, action = "" } = {}) {
+  listAuditLogs({ limit = 50, category = "", q = "", action = "" } = {}) {
     const qs = new URLSearchParams({ limit: String(Math.max(1, Math.min(200, Number(limit) || 50))) });
-    if (action) qs.set("action", action);
-    return this.request("GET", `/v1/audit-logs?${qs.toString()}`);
+    const validCategories = new Set(["changes", "deletions", "incidents", "access", "auth"]);
+    const cleanCategory = String(category || "").trim().toLowerCase();
+    const cleanQ = String(q || "").trim();
+    const legacyAction = String(action || "").trim();
+    if (cleanCategory) {
+      qs.set("category", cleanCategory);
+    } else if (legacyAction && validCategories.has(legacyAction.toLowerCase())) {
+      qs.set("category", legacyAction.toLowerCase());
+    }
+    if (cleanQ) {
+      qs.set("q", cleanQ);
+    } else if (legacyAction && !validCategories.has(legacyAction.toLowerCase())) {
+      qs.set("q", legacyAction);
+    }
+    return this.request("GET", `/v1/audit-log?${qs.toString()}`);
   }
 
   listScheduledReports() {
     return this.request("GET", "/v1/scheduled-reports");
+  }
+
+  // --- AI Intelligence (Anomalies, Deploys, Root Cause Briefs & Setup Audits) ---
+
+  getIntelligenceStatus() {
+    return this.request("GET", "/v1/intelligence/status");
+  }
+
+  listAnomalies({ status = "open", kind = "", limit = 50 } = {}) {
+    const qs = new URLSearchParams({
+      status: String(status || "open"),
+      limit: String(Math.max(1, Math.min(200, Number(limit) || 50))),
+    });
+    if (kind) qs.set("kind", String(kind));
+    return this.request("GET", `/v1/anomalies?${qs.toString()}`);
+  }
+
+  listBriefs({ incidentId = "", anomalyId = "", deployId = "", limit = 25 } = {}) {
+    const qs = new URLSearchParams({
+      limit: String(Math.max(1, Math.min(100, Number(limit) || 25))),
+    });
+    if (incidentId) qs.set("incident_id", String(incidentId));
+    if (anomalyId) qs.set("anomaly_id", String(anomalyId));
+    if (deployId) qs.set("deploy_id", String(deployId));
+    return this.request("GET", `/v1/intelligence/briefs?${qs.toString()}`);
+  }
+
+  analyze(payload = {}) {
+    return this.request("POST", "/v1/intelligence/analyze", {
+      trigger_source: "sdk_node",
+      ...payload,
+    });
+  }
+
+  recordDeploy(payload) {
+    return this.request("POST", "/v1/deploys", payload);
+  }
+
+  auditSetup(payload) {
+    return this.request("POST", "/v1/intelligence/audit-setup", {
+      trigger_source: "sdk_node",
+      ...payload,
+    });
   }
 }
 
