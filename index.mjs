@@ -146,7 +146,7 @@ export class ImpulseWatch {
       const headers = {
         Authorization: `Bearer ${this.apiKey}`,
         Accept: "application/json",
-        "User-Agent": "impulsewatch-node-sdk/1.2.0",
+        "User-Agent": "impulsewatch-node-sdk/1.3.0",
       };
       const init = { method, headers, signal: controller.signal };
       if (body !== undefined) {
@@ -198,7 +198,7 @@ export class ImpulseWatch {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      const headers = { "User-Agent": "impulsewatch-node-sdk/1.2.0" };
+      const headers = { "User-Agent": "impulsewatch-node-sdk/1.3.0" };
       const init = {
         method: "POST",
         headers,
@@ -246,10 +246,14 @@ export class ImpulseWatch {
     }
   }
 
-  // --- Dashboard & Telemetry ---
+  // --- Dashboard, Probe Locations & Telemetry ---
 
   getDashboardOverview(range = "7d") {
     return this.request("GET", `/v1/dashboard/overview?range=${encodeURIComponent(range)}`);
+  }
+
+  listLocations() {
+    return this.request("GET", "/v1/locations");
   }
 
   // --- Monitors ---
@@ -282,10 +286,29 @@ export class ImpulseWatch {
     return this.request("POST", `/v1/monitors/${assertSafePathId(monitorId, "monitorId")}/resume`, {});
   }
 
-  // --- Incidents & Alerting ---
+  testMonitor(monitorId) {
+    return this.request("POST", `/v1/monitors/${assertSafePathId(monitorId, "monitorId")}/test`, {});
+  }
+
+  getMonitorMetrics(monitorId, { range = "24h" } = {}) {
+    return this.request(
+      "GET",
+      `/v1/monitors/${assertSafePathId(monitorId, "monitorId")}/metrics?range=${encodeURIComponent(range)}`,
+    );
+  }
+
+  getMonitorSLA(monitorId) {
+    return this.request("GET", `/v1/monitors/${assertSafePathId(monitorId, "monitorId")}/sla`);
+  }
+
+  // --- Incidents, Live SRE Diagnosis & Alerting ---
 
   listIncidents({ limit = 25 } = {}) {
     return this.request("GET", `/v1/incidents?limit=${Math.max(1, Math.min(200, Number(limit) || 25))}`);
+  }
+
+  diagnoseIncident(incidentId) {
+    return this.request("GET", `/v1/incidents/${assertSafePathId(incidentId, "incidentId")}/diagnose`);
   }
 
   acknowledgeIncident(incidentId, note = "") {
@@ -445,6 +468,78 @@ export class ImpulseWatch {
 
   runDatabaseCommand(databaseId, payload) {
     return this.request("POST", `/v1/databases/${assertSafePathId(databaseId, "databaseId")}/psql`, payload);
+  }
+
+  // --- Vendor Radar (75/75 Live-Verified External Dependencies) ---
+
+  listVendorCatalog() {
+    return this.request("GET", "/v1/vendor-radar/catalog");
+  }
+
+  listVendorMonitors() {
+    return this.request("GET", "/v1/vendor-radar/monitors");
+  }
+
+  createVendorMonitor(payload) {
+    return this.request("POST", "/v1/vendor-radar/monitors", payload);
+  }
+
+  deleteVendorMonitor(vendorMonitorId) {
+    return this.request("DELETE", `/v1/vendor-radar/monitors/${assertSafePathId(vendorMonitorId, "vendorMonitorId")}`);
+  }
+
+  listVendorEvents({ limit = 25 } = {}) {
+    return this.request("GET", `/v1/vendor-radar/events?limit=${Math.max(1, Math.min(200, Number(limit) || 25))}`);
+  }
+
+  getVendorSuggestions() {
+    return this.request("GET", "/v1/vendor-radar/suggestions");
+  }
+
+  listVendorEarlyWarnings() {
+    return this.request("GET", "/v1/vendor-radar/early-warnings");
+  }
+
+  // --- Chrome Synthetics (Playwright Headless Chromium) ---
+
+  listSynthetics() {
+    return this.request("GET", "/v1/synthetics");
+  }
+
+  createSynthetic(payload) {
+    return this.request("POST", "/v1/synthetics", payload);
+  }
+
+  listSyntheticRuns({ limit = 25 } = {}) {
+    return this.request("GET", `/v1/synthetics/runs?limit=${Math.max(1, Math.min(100, Number(limit) || 25))}`);
+  }
+
+  triggerSyntheticRun(syntheticId) {
+    return this.request("POST", `/v1/synthetics/${assertSafePathId(syntheticId, "syntheticId")}/run`, {});
+  }
+
+  // --- Cookie-Free Real User Monitoring (RUM) ---
+
+  listRumSites() {
+    return this.request("GET", "/v1/rum/sites");
+  }
+
+  getRumSummary(siteId, { range = "7d" } = {}) {
+    return this.request("GET", `/v1/rum/sites/${assertSafePathId(siteId, "siteId")}/summary?range=${encodeURIComponent(range)}`);
+  }
+
+  // --- Monitor Groups ---
+
+  listGroups() {
+    return this.request("GET", "/v1/groups");
+  }
+
+  createGroup(payload) {
+    return this.request("POST", "/v1/groups", payload);
+  }
+
+  deleteGroup(groupId) {
+    return this.request("DELETE", `/v1/groups/${assertSafePathId(groupId, "groupId")}`);
   }
 }
 

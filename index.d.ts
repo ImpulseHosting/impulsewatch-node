@@ -63,6 +63,7 @@ export class ImpulseWatch {
   pingHeartbeat(token: string, options?: PingHeartbeatOptions): Promise<{ ok: boolean; status: number }>;
   wrapCron<T>(token: string, fn: () => Promise<T> | T, options?: { reportFailure?: boolean }): Promise<T>;
   getDashboardOverview(range?: "24h" | "7d" | "30d" | "90d"): Promise<any>;
+  listLocations(): Promise<any>;
   listMonitors(): Promise<any>;
   getMonitor(monitorId: string): Promise<any>;
   createMonitor(payload: Record<string, unknown>): Promise<any>;
@@ -70,7 +71,11 @@ export class ImpulseWatch {
   deleteMonitor(monitorId: string): Promise<any>;
   pauseMonitor(monitorId: string): Promise<any>;
   resumeMonitor(monitorId: string): Promise<any>;
+  testMonitor(monitorId: string): Promise<any>;
+  getMonitorMetrics(monitorId: string, options?: { range?: "1h" | "6h" | "24h" | "7d" | "30d" }): Promise<any>;
+  getMonitorSLA(monitorId: string): Promise<any>;
   listIncidents(options?: { limit?: number }): Promise<any>;
+  diagnoseIncident(incidentId: string): Promise<any>;
   acknowledgeIncident(incidentId: string, note?: string): Promise<any>;
   listAlertChannels(): Promise<any>;
   listEscalationPolicies(): Promise<any>;
@@ -123,4 +128,20 @@ export class ImpulseWatch {
       admin_dsn?: string;
     },
   ): Promise<any>;
+  listVendorCatalog(): Promise<any>;
+  listVendorMonitors(): Promise<any>;
+  createVendorMonitor(payload: Record<string, any>): Promise<any>;
+  deleteVendorMonitor(vendorMonitorId: string): Promise<any>;
+  listVendorEvents(options?: { limit?: number }): Promise<any>;
+  getVendorSuggestions(): Promise<any>;
+  listVendorEarlyWarnings(): Promise<any>;
+  listSynthetics(): Promise<any>;
+  createSynthetic(payload: Record<string, any>): Promise<any>;
+  listSyntheticRuns(options?: { limit?: number }): Promise<any>;
+  triggerSyntheticRun(syntheticId: string): Promise<any>;
+  listRumSites(): Promise<any>;
+  getRumSummary(siteId: string, options?: { range?: "24h" | "7d" | "30d" }): Promise<any>;
+  listGroups(): Promise<any>;
+  createGroup(payload: Record<string, any>): Promise<any>;
+  deleteGroup(groupId: string): Promise<any>;
 }
