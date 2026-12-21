@@ -151,4 +151,37 @@ describe("@impulsewatch/sdk (Node.js)", () => {
     assert.equal(calls[2].url, "https://api.impulsewatch.io/v1/audit-log?limit=20&category=changes&q=monitor");
     assert.equal(calls[3].url, "https://api.impulsewatch.io/v1/audit-log?limit=15&q=monitor.updated");
   });
+
+  it("supports Database Monitoring, Server Agents quota, and Pulse caching", async () => {
+    const calls = [];
+    const mockFetch = async (url, init) => {
+      calls.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : null });
+      return new Response(JSON.stringify({ ok: true, databases: [], agents: [] }), { status: 200 });
+    };
+    const watch = new ImpulseWatch({ apiKey: "iw_db_key", fetch: mockFetch });
+
+    await watch.listDatabases();
+    await watch.getDatabase("db_1", { range: "7d" });
+    await watch.testDatabaseConnection({ engine: "postgres", dsn: "postgres://ro:pw@db.example.com:5432/app?sslmode=require" });
+    await watch.createDatabase({ name: "Prod PG", engine: "postgres", alert_preset: "intermediate" });
+    await watch.updateDatabase("db_1", { alert_preset: "full" });
+    await watch.pollDatabase("db_1");
+    await watch.runDatabaseCommand("db_1", { command: "\\di", read_only: true });
+    await watch.deleteDatabase("db_1");
+    await watch.askPulse({ message: "Diagnose db_1", cache_key: "db_diag:db_1:abc", ephemeral: true });
+    await watch.listAgents();
+
+    assert.equal(calls.length, 10);
+    assert.equal(calls[0].url, "https://api.impulsewatch.io/v1/databases");
+    assert.equal(calls[1].url, "https://api.impulsewatch.io/v1/databases/db_1?range=7d");
+    assert.equal(calls[2].url, "https://api.impulsewatch.io/v1/databases/test");
+    assert.equal(calls[3].body.alert_preset, "intermediate");
+    assert.equal(calls[4].method, "PATCH");
+    assert.equal(calls[5].url, "https://api.impulsewatch.io/v1/databases/db_1/poll");
+    assert.equal(calls[6].url, "https://api.impulsewatch.io/v1/databases/db_1/psql");
+    assert.equal(calls[7].method, "DELETE");
+    assert.equal(calls[8].url, "https://api.impulsewatch.io/v1/intelligence/copilot");
+    assert.equal(calls[8].body.ephemeral, true);
+    assert.equal(calls[9].url, "https://api.impulsewatch.io/v1/agents");
+  });
 });

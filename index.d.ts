@@ -86,4 +86,41 @@ export class ImpulseWatch {
   analyze(payload?: Record<string, any>): Promise<any>;
   recordDeploy(payload: Record<string, any>): Promise<any>;
   auditSetup(payload: Record<string, any>): Promise<any>;
+  askPulse(payload: {
+    message: string;
+    thread_id?: string;
+    current_tab?: string;
+    experience_mode?: "guided" | "builder" | "pro" | "agency";
+    model_profile?: "fast" | "balanced" | "deep";
+    teach_mode?: boolean;
+    cache_key?: string;
+    bypass_cache?: boolean;
+    ephemeral?: boolean;
+  }): Promise<any>;
+  listAgents(): Promise<any>;
+  listDatabases(): Promise<any>;
+  getDatabase(databaseId: string, options?: { range?: "6h" | "24h" | "7d" | "30d" }): Promise<any>;
+  testDatabaseConnection(payload: { engine?: "postgres" | "mysql" | "valkey"; dsn: string }): Promise<any>;
+  createDatabase(payload: {
+    name: string;
+    engine?: "postgres" | "mysql" | "valkey";
+    collection_mode?: "remote_tls" | "agent_push";
+    dsn?: string;
+    interval_sec?: number;
+    alert_preset?: "standard" | "intermediate" | "full";
+    alert_rules?: Record<string, any>;
+  }): Promise<any>;
+  updateDatabase(databaseId: string, payload: Record<string, any>): Promise<any>;
+  deleteDatabase(databaseId: string): Promise<any>;
+  pollDatabase(databaseId: string): Promise<any>;
+  runDatabaseCommand(
+    databaseId: string,
+    payload: {
+      command: string;
+      read_only?: boolean;
+      admin_username?: string;
+      admin_password?: string;
+      admin_dsn?: string;
+    },
+  ): Promise<any>;
 }

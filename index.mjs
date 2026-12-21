@@ -146,7 +146,7 @@ export class ImpulseWatch {
       const headers = {
         Authorization: `Bearer ${this.apiKey}`,
         Accept: "application/json",
-        "User-Agent": "impulsewatch-node-sdk/1.1.0",
+        "User-Agent": "impulsewatch-node-sdk/1.2.0",
       };
       const init = { method, headers, signal: controller.signal };
       if (body !== undefined) {
@@ -198,7 +198,7 @@ export class ImpulseWatch {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      const headers = { "User-Agent": "impulsewatch-node-sdk/1.1.0" };
+      const headers = { "User-Agent": "impulsewatch-node-sdk/1.2.0" };
       const init = {
         method: "POST",
         headers,
@@ -396,6 +396,55 @@ export class ImpulseWatch {
       trigger_source: "sdk_node",
       ...payload,
     });
+  }
+
+  askPulse(payload) {
+    return this.request("POST", "/v1/intelligence/copilot", payload);
+  }
+
+  // --- Server Monitoring Agents (Pro+) ---
+
+  listAgents() {
+    return this.request("GET", "/v1/agents");
+  }
+
+  // --- Database Monitoring (PostgreSQL, MySQL / MariaDB, Valkey / Redis) ---
+
+  listDatabases() {
+    return this.request("GET", "/v1/databases");
+  }
+
+  getDatabase(databaseId, { range = "24h" } = {}) {
+    const allowed = new Set(["6h", "24h", "7d", "30d"]);
+    const cleanRange = allowed.has(range) ? range : "24h";
+    return this.request(
+      "GET",
+      `/v1/databases/${assertSafePathId(databaseId, "databaseId")}?range=${encodeURIComponent(cleanRange)}`,
+    );
+  }
+
+  testDatabaseConnection(payload) {
+    return this.request("POST", "/v1/databases/test", payload);
+  }
+
+  createDatabase(payload) {
+    return this.request("POST", "/v1/databases", payload);
+  }
+
+  updateDatabase(databaseId, payload) {
+    return this.request("PATCH", `/v1/databases/${assertSafePathId(databaseId, "databaseId")}`, payload);
+  }
+
+  deleteDatabase(databaseId) {
+    return this.request("DELETE", `/v1/databases/${assertSafePathId(databaseId, "databaseId")}`);
+  }
+
+  pollDatabase(databaseId) {
+    return this.request("POST", `/v1/databases/${assertSafePathId(databaseId, "databaseId")}/poll`, {});
+  }
+
+  runDatabaseCommand(databaseId, payload) {
+    return this.request("POST", `/v1/databases/${assertSafePathId(databaseId, "databaseId")}/psql`, payload);
   }
 }
 

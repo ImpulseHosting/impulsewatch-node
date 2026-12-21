@@ -1,6 +1,6 @@
 # @impulsewatch/sdk
 
-Official zero-dependency TypeScript / Node.js 18+ SDK (`v1.1.0`) for **[ImpulseWatch](https://impulsewatch.io)** — the all-in-one platform uniting **5-region quorum uptime** (Post-Quantum mTLS 1.3), **Playwright Chrome synthetics**, **0-credit Live SRE Incident Diagnosis** ("What happened?" + "How to fix it"), **75-vendor Vendor Radar**, **Status Pages v2**, cron heartbeats, maintenance windows, AI Intelligence, and constant-time signed webhook verification with **zero per-seat tax**.
+Official zero-dependency TypeScript / Node.js 18+ SDK (`v1.2.0`) for **[ImpulseWatch](https://impulsewatch.io)** — the all-in-one platform uniting **5-region quorum uptime** (Post-Quantum mTLS 1.3), **Playwright Chrome synthetics**, **0-credit Live SRE Incident Diagnosis** ("What happened?" + "How to fix it"), **75-vendor Vendor Radar**, **Status Pages v2**, cron heartbeats, maintenance windows, AI Intelligence, and constant-time signed webhook verification with **zero per-seat tax**.
 
 **Links:** [Homepage](https://impulsewatch.io) · [Pricing](https://impulsewatch.io/pricing) · [Docs](https://docs.impulsewatch.io) ([SDK Reference](https://docs.impulsewatch.io/developers/sdks)) · [llms.txt](https://impulsewatch.io/llms.txt)
 
@@ -42,6 +42,19 @@ const overview = await watch.getDashboardOverview("7d");
 - `watch.analyze({ incident_id, anomaly_id, monitor_id, deploy_id, notes, force_refresh })` — Trigger AI root cause analysis
 - `watch.recordDeploy({ service, environment, commit_sha, changed_files, diff_summary, monitor_ids })` — Record a release marker
 - `watch.auditSetup({ monitor_id, config_kind, filename, content, notes })` — Audit runtime/infrastructure configs against live telemetry
+- `watch.askPulse({ message, model_profile, experience_mode, cache_key, bypass_cache, ephemeral })` — Query ImpulseWatch Pulse with optional dual-layer fingerprint caching
+
+## Database Monitoring Methods (8) & Server Agents
+
+- `watch.listDatabases()` — List monitored PostgreSQL, MySQL/MariaDB, and Valkey/Redis databases, quota, and collector allowlist IPs
+- `watch.getDatabase(id, { range })` — Fetch live telemetry snapshot, applied optimizations, dismissed/resurfaced slow queries, and `6h|24h|7d|30d` trends
+- `watch.testDatabaseConnection({ engine, dsn })` — Validate TLS connectivity without persisting credentials
+- `watch.createDatabase({ name, engine, collection_mode, dsn, alert_preset, alert_rules })` — Register a database monitor (`standard` / `intermediate` / `full` preset)
+- `watch.updateDatabase(id, { alert_preset, alert_rules, replace_dismissed_queries, paused })` — Update Warning/Critical thresholds, applied optimizations, or dismissed queries
+- `watch.pollDatabase(id)` — Trigger an immediate Remote TLS telemetry poll
+- `watch.runDatabaseCommand(id, { command, read_only })` — Execute zero-PII read-only diagnostics (`\di`, `SHOW PROCESSLIST`, `MEMORY DOCTOR`, `LATENCY DOCTOR`) or Admin DDL / query-stats reset
+- `watch.deleteDatabase(id)` — Remove a monitored database
+- `watch.listAgents()` — List enrolled Linux Server Monitoring Agents and Pro+ quota state
 
 ## License
 
